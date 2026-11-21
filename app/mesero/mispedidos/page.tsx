@@ -1,13 +1,9 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Clock, Loader2, Home, ShoppingBag, TrendingUp, DollarSign, Search, Calendar, Plus, Minus, StickyNote } from "lucide-react";
+import { Clock, Loader2, Home, ShoppingBag, TrendingUp, Search, Calendar, Plus, Minus, StickyNote } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { toast, Toaster } from "sonner";
 
 // Tipos
@@ -20,6 +16,7 @@ interface Pedido {
   direccion_domicilio: string | null;
   valor_domicilio: number;
   medio_pago: string;
+  notas?: string | null; // 🆕 nota general del pedido (solo para mostrar)
   created_at: string;
   negocio_id: string;
   mesas: {
@@ -32,10 +29,14 @@ interface Pedido {
     id: string;
     cantidad: number;
     notas: string | null;
+    porciones_elegidas?: number | null; // 🆕 solo para mostrar
     productos: {
       nombre: string;
       precio: number;
     };
+    detalle_pedido_sabores?: Array<{ // 🆕 solo para mostrar
+      sabores: { nombre: string } | null;
+    }>;
   }>;
 }
 
@@ -234,7 +235,11 @@ export default function VentasMeseroPage() {
             id,
             cantidad,
             notas,
-            productos (nombre, precio)
+            porciones_elegidas,
+            productos (nombre, precio),
+            detalle_pedido_sabores (
+              sabores ( nombre )
+            )
           )
         `)
         .eq('mesero_id', usuarioData.id)
@@ -746,18 +751,19 @@ export default function VentasMeseroPage() {
     });
   };
 
+  // ---------- Solo presentación (colores e íconos del diseño oscuro) ----------
   const getIconoTipo = (pedido: Pedido) => {
     const tipo = getTipoPedido(pedido);
     
     if (tipo === 'domicilio') {
-      return <Home className="w-6 h-6 text-orange-600" />;
+      return <Home className="w-6 h-6 text-orange-400" />;
     }
     if (tipo === 'para_llevar') {
-      return <ShoppingBag className="w-6 h-6 text-zinc-700" />;
+      return <ShoppingBag className="w-6 h-6 text-zinc-300" />;
     }
     return (
-      <span className="text-2xl font-bold text-orange-600">
-        {pedido.mesas.numero}
+      <span className="text-xl font-extrabold text-orange-400">
+        {pedido.mesas.numero.replace(/\D/g, '') || pedido.mesas.numero}
       </span>
     );
   };
@@ -765,9 +771,9 @@ export default function VentasMeseroPage() {
   const getColorFondo = (pedido: Pedido) => {
     const tipo = getTipoPedido(pedido);
     
-    if (tipo === 'domicilio') return 'from-orange-100 to-orange-200';
-    if (tipo === 'para_llevar') return 'from-zinc-100 to-zinc-200';
-    return 'from-orange-50 to-red-50';
+    if (tipo === 'domicilio') return 'bg-orange-950/60 border-orange-900';
+    if (tipo === 'para_llevar') return 'bg-zinc-800 border-zinc-700';
+    return 'bg-orange-950/40 border-orange-900/60';
   };
 
   const getTitulo = (pedido: Pedido) => {
@@ -775,7 +781,8 @@ export default function VentasMeseroPage() {
     
     if (tipo === 'domicilio') return '🏠 Domicilio';
     if (tipo === 'para_llevar') return '🛍️ Para Llevar';
-    return `Mesa ${pedido.mesas.numero}`;
+    // Si la mesa ya se llama "Mesa 4", no se repite la palabra
+    return /^mesa/i.test(pedido.mesas.numero) ? pedido.mesas.numero : `Mesa ${pedido.mesas.numero}`;
   };
 
   const getNumeroPedido = (pedido: Pedido) => {
@@ -793,291 +800,197 @@ export default function VentasMeseroPage() {
     }
   };
 
+  // Filtros de fecha (mismos valores de siempre; solo se dibujan con un map)
+  const FILTROS_FECHA = [
+    { v: "hoy", label: "Hoy" },
+    { v: "ayer", label: "Ayer" },
+    { v: "semana", label: "Semana" },
+    { v: "mes", label: "Mes" },
+    { v: "personalizado", label: "Rango" },
+  ];
+
+  const claseChip = (on: boolean) =>
+    `h-10 px-4 shrink-0 whitespace-nowrap rounded-xl text-sm font-semibold border transition ${
+      on ? "bg-orange-500 border-orange-500 text-zinc-950" : "bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-zinc-500"
+    }`;
+
+  const claseFecha =
+    "w-full h-11 px-3 rounded-xl border border-zinc-700 bg-zinc-950 text-zinc-50 outline-none focus:border-orange-500 [color-scheme:dark]";
+
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-yellow-50 to-blue-50 flex items-center justify-center">
+      <div className="min-h-full bg-zinc-950 flex items-center justify-center py-32">
         <div className="text-center">
-          <Loader2 className="w-12 h-12 animate-spin text-orange-500 mx-auto mb-4" />
-          <p className="text-gray-600">Cargando ventas...</p>
+          <Loader2 className="w-10 h-10 animate-spin text-orange-500 mx-auto mb-4" />
+          <p className="text-zinc-400">Cargando pedidos...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-yellow-50 to-blue-50 p-6">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="bg-gradient-to-r from-orange-500 to-red-500 p-3 rounded-xl shadow-lg shadow-orange-500/50">
-              <TrendingUp className="w-8 h-8 text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-bold bg-gradient-to-r from-orange-500 to-red-500 bg-clip-text text-transparent">
-                Mis Pedidos
-              </h1>
-              <p className="text-zinc-600 text-sm">
-                {nombreMesero} - {pedidosFiltrados.length} {pedidosFiltrados.length === 1 ? 'venta' : 'ventas'}
-              </p>
-            </div>
+    <div className="min-h-full w-full [contain:inline-size] bg-zinc-950 text-zinc-50 p-3 sm:p-6">
+      <div className="max-w-7xl mx-auto space-y-4">
+        {/* Encabezado */}
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-xl bg-orange-500 flex items-center justify-center shrink-0">
+            <TrendingUp className="w-6 h-6 text-zinc-950" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-2xl font-extrabold">Mis Pedidos</h1>
+            <p className="text-sm text-zinc-400 truncate">
+              {nombreMesero} · {pedidosFiltrados.length} {pedidosFiltrados.length === 1 ? 'venta' : 'ventas'}
+            </p>
           </div>
         </div>
 
-        {/* 🆕 CAMBIO 3: Tarjetas de Estadísticas SIN PRECIOS */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
-          {/* 1. Pedidos Realizados */}
-          <Card className="border-2 border-blue-200 shadow-lg shadow-blue-500/20">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-zinc-600 mb-1">Pedidos Realizados</p>
-                  <p className="text-2xl font-bold text-blue-600">
-                    {estadisticas.cantidadPedidos}
-                  </p>
-                </div>
-                <div className="bg-gradient-to-r from-blue-500 to-blue-600 p-3 rounded-xl">
-                  <ShoppingBag className="w-6 h-6 text-white" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* 2. Items Vendidos */}
-          <Card className="border-2 border-orange-200 shadow-lg shadow-orange-500/20">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-zinc-600 mb-1">Items Vendidos</p>
-                  <p className="text-2xl font-bold text-orange-600">
-                    {estadisticas.totalItems}
-                  </p>
-                </div>
-                <div className="bg-gradient-to-r from-orange-500 to-red-500 p-3 rounded-xl">
-                  <TrendingUp className="w-6 h-6 text-white" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* 3. Items por Pedido */}
-          <Card className="border-2 border-green-200 shadow-lg shadow-green-500/20">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-zinc-600 mb-1">Items por Pedido</p>
-                  <p className="text-2xl font-bold text-green-600">
-                    {estadisticas.promedioItems.toFixed(1)}
-                  </p>
-                </div>
-                <div className="bg-gradient-to-r from-green-500 to-green-600 p-3 rounded-xl">
-                  <Clock className="w-6 h-6 text-white" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+        {/* Estadísticas (sin precios) */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3 sm:p-4">
+            <div className="flex items-center justify-between text-xs sm:text-sm text-zinc-400 mb-1">
+              Pedidos <ShoppingBag className="w-4 h-4 text-orange-400 hidden sm:block" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-extrabold text-orange-400">{estadisticas.cantidadPedidos}</p>
+          </div>
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3 sm:p-4">
+            <div className="flex items-center justify-between text-xs sm:text-sm text-zinc-400 mb-1">
+              Items <TrendingUp className="w-4 h-4 text-orange-400 hidden sm:block" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-extrabold">{estadisticas.totalItems}</p>
+          </div>
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3 sm:p-4">
+            <div className="flex items-center justify-between text-xs sm:text-sm text-zinc-400 mb-1">
+              Items/pedido <Clock className="w-4 h-4 text-orange-400 hidden sm:block" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-extrabold">{estadisticas.promedioItems.toFixed(1)}</p>
+          </div>
         </div>
 
         {/* Filtros */}
-        <div className="bg-white rounded-2xl shadow-lg p-4 mb-6 border-2 border-yellow-200">
-          <div className="flex flex-col lg:flex-row gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-zinc-400" />
-              <Input
-                type="text"
-                placeholder="Buscar por número, cliente o mesa..."
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                className="pl-10 border-zinc-300 focus:ring-2 focus:ring-orange-500"
-              />
-            </div>
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-zinc-500" />
+            <input
+              type="text"
+              placeholder="Buscar por número, cliente o mesa..."
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              className="w-full h-12 rounded-2xl border border-zinc-700 bg-zinc-900 pl-10 pr-3 text-zinc-50 placeholder:text-zinc-500 outline-none focus:border-orange-500"
+            />
+          </div>
 
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant={filtroFecha === "hoy" ? "default" : "outline"}
-                onClick={() => setFiltroFecha("hoy")}
-                className={filtroFecha === "hoy" ? "bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600" : "border-zinc-300 hover:bg-zinc-50"}
-              >
-                📅 Hoy
-              </Button>
-              <Button
-                size="sm"
-                variant={filtroFecha === "ayer" ? "default" : "outline"}
-                onClick={() => setFiltroFecha("ayer")}
-                className={filtroFecha === "ayer" ? "bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600" : "border-zinc-300 hover:bg-zinc-50"}
-              >
-                📆 Ayer
-              </Button>
-              <Button
-                size="sm"
-                variant={filtroFecha === "semana" ? "default" : "outline"}
-                onClick={() => setFiltroFecha("semana")}
-                className={filtroFecha === "semana" ? "bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600" : "border-zinc-300 hover:bg-zinc-50"}
-              >
-                📊 Semana
-              </Button>
-              <Button
-                size="sm"
-                variant={filtroFecha === "mes" ? "default" : "outline"}
-                onClick={() => setFiltroFecha("mes")}
-                className={filtroFecha === "mes" ? "bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600" : "border-zinc-300 hover:bg-zinc-50"}
-              >
-                📈 Mes
-              </Button>
-              <Button
-                size="sm"
-                variant={filtroFecha === "personalizado" ? "default" : "outline"}
-                onClick={() => setFiltroFecha("personalizado")}
-                className={filtroFecha === "personalizado" ? "bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600" : "border-zinc-300 hover:bg-zinc-50"}
-              >
-                🗓️ Rango
-              </Button>
-            </div>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {FILTROS_FECHA.map((f) => (
+              <button key={f.v} onClick={() => setFiltroFecha(f.v)} aria-pressed={filtroFecha === f.v} className={claseChip(filtroFecha === f.v)}>
+                {f.label}
+              </button>
+            ))}
           </div>
 
           {filtroFecha === "personalizado" && (
-            <div className="flex flex-col sm:flex-row gap-3 mt-3 p-3 bg-orange-50 rounded-lg border border-orange-200">
-              <div className="flex-1">
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
-                  Fecha inicio
-                </label>
-                <input
-                  type="date"
-                  value={fechaInicio}
-                  onChange={(e) => setFechaInicio(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
-              <div className="flex-1">
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
-                  Fecha fin
-                </label>
-                <input
-                  type="date"
-                  value={fechaFin}
-                  onChange={(e) => setFechaFin(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:ring-2 focus:ring-orange-500"
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-3">
+              <label className="space-y-1">
+                <span className="block text-xs text-zinc-400">Fecha inicio</span>
+                <input type="date" value={fechaInicio} onChange={(e) => setFechaInicio(e.target.value)} className={claseFecha} />
+              </label>
+              <label className="space-y-1">
+                <span className="block text-xs text-zinc-400">Fecha fin</span>
+                <input type="date" value={fechaFin} onChange={(e) => setFechaFin(e.target.value)} className={claseFecha} />
+              </label>
             </div>
           )}
         </div>
 
-        {/* Lista de Ventas */}
+        {/* Lista de pedidos */}
         {pedidosFiltrados.length > 0 ? (
-          <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {pedidosFiltrados.map((pedido) => (
-              <Card key={pedido.id} className="hover:shadow-xl hover:shadow-orange-500/20 transition-all duration-300 border-2 border-zinc-200 relative">
-                <div className="absolute top-3 right-3 bg-gradient-to-r from-orange-500 to-red-500 text-white px-3 py-1 rounded-full text-xs font-bold shadow-lg">
-                  {getNumeroPedido(pedido)}
+              <div key={pedido.id} className="rounded-2xl border border-zinc-800 bg-zinc-900 p-4 flex flex-col gap-3">
+                {/* Cabecera del pedido */}
+                <div className="flex items-start gap-3">
+                  <div className={`w-12 h-12 shrink-0 rounded-xl border flex items-center justify-center ${getColorFondo(pedido)}`}>
+                    {getIconoTipo(pedido)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="font-extrabold text-lg leading-tight truncate">{getTitulo(pedido)}</h3>
+                    <p className="text-xs text-zinc-400 flex items-center gap-3 mt-0.5">
+                      <span className="flex items-center gap-1 whitespace-nowrap"><Calendar className="w-3 h-3" />{formatearFecha(pedido.created_at)}</span>
+                      <span className="flex items-center gap-1 whitespace-nowrap"><Clock className="w-3 h-3" />{formatearHora(pedido.created_at)}</span>
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-orange-500 text-zinc-950 px-3 py-1 text-xs font-extrabold">
+                    {getNumeroPedido(pedido)}
+                  </span>
                 </div>
 
-                <CardContent className="p-6 pt-12">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                      <div className={`bg-gradient-to-br ${getColorFondo(pedido)} p-3 rounded-xl border border-zinc-200`}>
-                        {getIconoTipo(pedido)}
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-lg text-zinc-900">
-                          {getTitulo(pedido)}
-                        </h3>
-                        <div className="flex items-center gap-2 text-xs text-zinc-500">
-                          <Calendar className="w-3 h-3" />
-                          {formatearFecha(pedido.created_at)}
-                        </div>
-                        <div className="flex items-center gap-2 text-xs text-zinc-500">
-                          <Clock className="w-3 h-3" />
-                          {formatearHora(pedido.created_at)}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {pedido.clientes && (
-                    <div className="bg-zinc-50 border border-zinc-200 rounded-lg p-2 mb-3">
-                      <p className="text-xs text-zinc-600">
-                        👤 <span className="font-semibold text-zinc-900">{pedido.clientes.nombre}</span>
-                      </p>
-                    </div>
-                  )}
-
-                  {pedido.es_domicilio && pedido.direccion_domicilio && (
-                    <div className="bg-orange-50 border border-orange-200 rounded-lg p-2 mb-3">
-                      <p className="text-xs text-zinc-700">
-                        <strong>📍 Dirección:</strong><br />
-                        {pedido.direccion_domicilio}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* 🆕 CAMBIO 4: Items SIN PRECIOS */}
-                  <div className="space-y-2 mb-4 max-h-40 overflow-y-auto">
-                    {pedido.detalle_pedidos.map((detalle) => (
-                      <div key={detalle.id} className="text-sm">
-                        <div className="flex items-start gap-2">
-                          <span className="text-orange-600 font-semibold">{detalle.cantidad}x</span>
-                          <span className="text-zinc-900 flex-1">{detalle.productos.nombre}</span>
-                        </div>
-                        {detalle.notas && (
-                          <p className="text-xs text-orange-600 italic ml-5 mt-1">
-                            • {detalle.notas}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* 🆕 CAMBIO 5: Resumen SIN PRECIOS */}
-                  <div className="pt-3 border-t-2 border-zinc-200 space-y-2">
-                    {/* Cantidad de items */}
-                    <div className="flex items-center justify-between bg-blue-50 rounded-lg p-2">
-                      <span className="text-sm text-zinc-700">📋 Total de items:</span>
-                      <span className="font-bold text-blue-700">
-                        {pedido.detalle_pedidos.reduce((sum, d) => sum + d.cantidad, 0)}
-                      </span>
-                    </div>
-
-                    {/* Info domicilio */}
-                    {pedido.es_domicilio && (
-                      <div className="flex items-center justify-center bg-orange-50 rounded-lg p-2">
-                        <span className="text-sm text-orange-700 font-medium">
-                          🏍️ Incluye domicilio
-                        </span>
-                      </div>
+                {/* Cliente y dirección */}
+                {(pedido.clientes || (pedido.es_domicilio && pedido.direccion_domicilio)) && (
+                  <div className="space-y-1 text-sm">
+                    {pedido.clientes && (
+                      <p className="text-zinc-300">👤 <span className="font-semibold text-zinc-50">{pedido.clientes.nombre}</span></p>
                     )}
+                    {pedido.es_domicilio && pedido.direccion_domicilio && (
+                      <p className="text-orange-300">📍 {pedido.direccion_domicilio}</p>
+                    )}
+                  </div>
+                )}
 
-                    {/* Medio de pago */}
-                    <div className="flex items-center justify-center gap-2 bg-zinc-100 rounded-lg p-2">
-                      <span className="text-lg">{getIconoMedioPago(pedido.medio_pago)}</span>
-                      <span className="text-xs font-semibold text-zinc-700 capitalize">
-                        Pago: {pedido.medio_pago}
-                      </span>
+                {/* 🆕 Nota general del pedido */}
+                {pedido.notas && (
+                  <div className="rounded-xl border border-yellow-800 bg-yellow-950/40 px-3 py-2 text-sm text-yellow-200">
+                    📝 <span className="font-semibold">Nota del pedido:</span> {pedido.notas}
+                  </div>
+                )}
+
+                {/* Productos (sin precios) */}
+                <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-3 space-y-1.5 max-h-56 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:#3f3f46_transparent]">
+                  {pedido.detalle_pedidos.map((detalle) => (
+                    <div key={detalle.id} className="text-sm">
+                      <div className="flex items-start gap-2">
+                        <span className="text-orange-400 font-extrabold">{detalle.cantidad}x</span>
+                        <span className="flex-1 text-zinc-100">{detalle.productos.nombre}</span>
+                      </div>
+                      {detalle.detalle_pedido_sabores && detalle.detalle_pedido_sabores.length > 0 && (
+                        <p className="text-xs text-purple-300 ml-6">
+                          🍕 {detalle.detalle_pedido_sabores.map((ds) => ds.sabores?.nombre).filter(Boolean).join(' / ')}
+                        </p>
+                      )}
+                      {detalle.porciones_elegidas && (
+                        <p className="text-xs text-orange-300 ml-6">🔪 Cortar en {detalle.porciones_elegidas} porciones</p>
+                      )}
+                      {detalle.notas && <p className="text-xs text-zinc-400 italic ml-6">• {detalle.notas}</p>}
                     </div>
-                  </div>
+                  ))}
+                </div>
 
-                  <div className="mt-4">
-                    <Button
-                      size="sm"
-                      onClick={() => abrirModalAgregarProductos(pedido)}
-                      className="w-full bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 shadow-lg"
-                    >
-                      <Plus className="w-4 h-4 mr-1" />
-                      Agregar productos
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
+                {/* Resumen (sin precios) */}
+                <div className="flex flex-wrap gap-2 text-xs font-semibold">
+                  <span className="rounded-lg bg-zinc-800 text-zinc-200 px-2.5 py-1.5">
+                    📋 {pedido.detalle_pedidos.reduce((sum, d) => sum + d.cantidad, 0)} items
+                  </span>
+                  <span className="rounded-lg bg-zinc-800 text-zinc-200 px-2.5 py-1.5 capitalize">
+                    {getIconoMedioPago(pedido.medio_pago)} {pedido.medio_pago}
+                  </span>
+                  {pedido.es_domicilio && (
+                    <span className="rounded-lg bg-orange-950/60 border border-orange-900 text-orange-300 px-2.5 py-1.5">🏍️ Incluye domicilio</span>
+                  )}
+                </div>
+
+                <button
+                  onClick={() => abrirModalAgregarProductos(pedido)}
+                  className="mt-auto h-12 rounded-xl bg-orange-500 text-zinc-950 font-extrabold flex items-center justify-center gap-2 active:scale-[0.98] transition"
+                >
+                  <Plus className="w-5 h-5" />
+                  Agregar productos
+                </button>
+              </div>
             ))}
           </div>
         ) : (
-          <div className="text-center py-16 bg-white rounded-2xl shadow-lg border-2 border-zinc-200">
-            <div className="text-6xl mb-4">📊</div>
-            <h3 className="text-xl font-semibold text-zinc-900 mb-2">
-              No hay ventas registradas
-            </h3>
-            <p className="text-zinc-600">
+          <div className="text-center py-16 rounded-2xl border border-zinc-800 bg-zinc-900">
+            <div className="text-5xl mb-3">📊</div>
+            <h3 className="text-lg font-bold mb-1">No hay ventas registradas</h3>
+            <p className="text-zinc-400 text-sm">
               {busqueda 
                 ? `No se encontraron resultados para "${busqueda}"` 
                 : 'Las ventas que realices aparecerán aquí'}
@@ -1088,101 +1001,82 @@ export default function VentasMeseroPage() {
 
       {/* Modal Agregar Productos */}
       <Dialog open={modalAgregarOpen} onOpenChange={setModalAgregarOpen}>
-        <DialogContent className="sm:max-w-[700px] max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-[700px] max-h-[85vh] overflow-y-auto bg-zinc-900 text-zinc-50 border-zinc-700">
           <DialogHeader>
-            <DialogTitle className="text-xl">
+            <DialogTitle className="text-xl font-extrabold">
               Agregar productos al pedido {pedidoSeleccionado && getNumeroPedido(pedidoSeleccionado)}
             </DialogTitle>
           </DialogHeader>
 
-          <div className="relative mb-4">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
-            <Input
+          <div className="relative mb-2">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 w-5 h-5" />
+            <input
               placeholder="Buscar producto..."
               value={busquedaProductos}
               onChange={(e) => setBusquedaProductos(e.target.value)}
-              className="pl-10 h-11 border-gray-200 focus:ring-2 focus:ring-orange-500"
+              className="w-full h-12 rounded-xl border border-zinc-700 bg-zinc-950 pl-10 pr-3 text-zinc-50 placeholder:text-zinc-500 outline-none focus:border-orange-500"
             />
           </div>
 
-          <div className="space-y-4 max-h-[50vh] overflow-y-auto">
+          <div className="space-y-4 max-h-[50vh] overflow-y-auto pr-1">
             {Object.keys(productosAgrupadosModal).length > 0 ? (
               Object.entries(productosAgrupadosModal).map(([catNombre, grupo]) => (
                 <div key={catNombre}>
-                  <div className="flex items-center gap-2 mb-3">
-                    <div className={`bg-gradient-to-r ${grupo.config.color} p-2 rounded-lg shadow`}>
-                      <span className="text-xl">{grupo.config.icono}</span>
-                    </div>
-                    <h3 className="font-bold text-gray-800">{catNombre}</h3>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <h3 className="font-bold text-zinc-200 mb-2 flex items-center gap-2">
+                    <span className="text-xl">{grupo.config.icono}</span>
+                    {catNombre}
+                  </h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {grupo.productos.map((producto) => {
                       const enCarrito = productosAdicionales.find(item => item.producto.id === producto.id);
-                      
                       return (
-                        <Card 
+                        <button
                           key={producto.id}
-                          className={`cursor-pointer transition-all ${
-                            enCarrito 
-                              ? 'border-2 border-green-400 shadow-lg' 
-                              : 'border border-gray-200 hover:border-orange-300 hover:shadow-md'
-                          }`}
                           onClick={() => agregarProductoConNotas(producto)}
+                          className={`relative min-h-[90px] p-3 rounded-xl border bg-zinc-950 text-left flex flex-col justify-between gap-2 transition ${
+                            enCarrito ? 'border-orange-500' : 'border-zinc-800 hover:border-zinc-600'
+                          }`}
                         >
-                          <div className={`h-2 bg-gradient-to-r ${grupo.config.color}`}></div>
-                          <CardContent className="p-3">
-                            <h4 className="font-semibold text-sm mb-1 line-clamp-2 min-h-[40px]">
-                              {producto.nombre}
-                            </h4>
-                            <p className="text-green-700 font-bold text-sm">
-                              ${producto.precio.toLocaleString()}
-                            </p>
-                            {enCarrito && (
-                              <div className="mt-2 bg-green-100 rounded-lg p-1 text-center">
-                                <span className="text-xs font-bold text-green-700">
-                                  {enCarrito.cantidad}x
-                                </span>
-                              </div>
-                            )}
-                          </CardContent>
-                        </Card>
+                          {enCarrito && (
+                            <span className="absolute -top-2 -right-2 min-w-6 h-6 px-1.5 rounded-full bg-orange-500 text-zinc-950 text-xs font-extrabold flex items-center justify-center">
+                              {enCarrito.cantidad}
+                            </span>
+                          )}
+                          <span className="font-semibold text-sm leading-tight line-clamp-2">{producto.nombre}</span>
+                          <span className="text-green-400 font-bold text-sm">${producto.precio.toLocaleString()}</span>
+                        </button>
                       );
                     })}
                   </div>
                 </div>
               ))
             ) : (
-              <div className="text-center py-8 text-gray-500">
+              <div className="text-center py-8 text-zinc-500">
                 <p>No se encontraron productos</p>
               </div>
             )}
           </div>
 
           {productosAdicionales.length > 0 && (
-            <div className="mt-4 p-4 bg-green-50 border-2 border-green-200 rounded-lg">
-              <h4 className="font-bold text-green-800 mb-2">
-                Productos a agregar ({productosAdicionales.length})
-              </h4>
-              <div className="space-y-2 max-h-32 overflow-y-auto">
+            <div className="mt-2 p-3 rounded-xl border border-zinc-800 bg-zinc-950">
+              <h4 className="font-bold mb-2">Productos a agregar ({productosAdicionales.length})</h4>
+              <div className="space-y-1.5 max-h-32 overflow-y-auto">
                 {productosAdicionales.map((item) => (
-                  <div key={item.producto.id} className="flex justify-between items-start text-sm bg-white p-2 rounded">
+                  <div key={item.producto.id} className="flex justify-between items-start text-sm">
                     <div className="flex-1">
-                      <span className="font-semibold text-green-700">{item.cantidad}x</span>{' '}
-                      <span className="text-gray-900">{item.producto.nombre}</span>
-                      {item.notas && (
-                        <p className="text-xs text-orange-600 italic ml-5">• {item.notas}</p>
-                      )}
+                      <span className="font-extrabold text-orange-400">{item.cantidad}x</span>{' '}
+                      <span>{item.producto.nombre}</span>
+                      {item.notas && <p className="text-xs text-zinc-400 italic ml-6">• {item.notas}</p>}
                     </div>
-                    <span className="font-bold text-green-700 ml-2">
+                    <span className="font-bold text-green-400 ml-2">
                       ${(item.producto.precio * item.cantidad).toLocaleString()}
                     </span>
                   </div>
                 ))}
               </div>
-              <div className="mt-3 pt-3 border-t border-green-300 flex justify-between items-center">
-                <span className="font-bold text-gray-900">Total adicional:</span>
-                <span className="text-xl font-bold text-green-700">
+              <div className="mt-2 pt-2 border-t border-zinc-800 flex justify-between items-center">
+                <span className="font-bold">Total adicional</span>
+                <span className="text-xl font-extrabold text-orange-400">
                   ${productosAdicionales.reduce((sum, item) => 
                     sum + (item.producto.precio * item.cantidad), 0
                   ).toLocaleString()}
@@ -1192,101 +1086,96 @@ export default function VentasMeseroPage() {
           )}
 
           <DialogFooter className="gap-2">
-            <Button 
-              variant="outline" 
+            <button
               onClick={() => {
                 setModalAgregarOpen(false);
                 setProductosAdicionales([]);
                 setBusquedaProductos("");
               }}
+              className="h-12 px-5 rounded-xl border border-zinc-700 bg-zinc-950 text-zinc-300 font-bold"
             >
               Cancelar
-            </Button>
-            <Button 
+            </button>
+            <button
               onClick={agregarProductosAlPedido}
               disabled={productosAdicionales.length === 0 || agregando}
-              className="bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700"
+              className="h-12 px-5 rounded-xl bg-orange-500 text-zinc-950 font-extrabold flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {agregando ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin" />
                   Agregando...
                 </>
               ) : (
                 <>
-                  <Plus className="w-4 h-4 mr-2" />
-                  Agregar al Pedido ({productosAdicionales.length})
+                  <Plus className="w-4 h-4" />
+                  Agregar al pedido ({productosAdicionales.length})
                 </>
               )}
-            </Button>
+            </button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Modal Notas Producto */}
       <Dialog open={modalNotasOpen} onOpenChange={setModalNotasOpen}>
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent className="sm:max-w-[500px] bg-zinc-900 text-zinc-50 border-zinc-700">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">
+            <DialogTitle className="text-xl font-extrabold">
               {productoSeleccionado?.nombre}
             </DialogTitle>
           </DialogHeader>
 
-          <div className="space-y-4 py-4">
+          <div className="space-y-4 py-2">
             <div className="space-y-2">
-              <label className="text-sm font-medium">Cantidad</label>
-              <div className="flex items-center justify-center gap-4 bg-gray-100 rounded-lg p-3">
-                <Button
-                  size="sm"
-                  variant="outline"
+              <label className="text-sm font-bold">Cantidad</label>
+              <div className="flex items-center gap-1.5 w-fit bg-zinc-950 border border-zinc-700 rounded-2xl p-1">
+                <button
                   onClick={() => setCantidadTemp(Math.max(1, cantidadTemp - 1))}
+                  aria-label="Restar uno"
+                  className="w-12 h-12 rounded-xl bg-zinc-800 flex items-center justify-center"
                 >
-                  <Minus className="w-4 h-4" />
-                </Button>
-                <span className="text-2xl font-bold w-12 text-center">{cantidadTemp}</span>
-                <Button
-                  size="sm"
-                  variant="outline"
+                  <Minus className="w-5 h-5" />
+                </button>
+                <span className="w-10 text-center text-xl font-extrabold">{cantidadTemp}</span>
+                <button
                   onClick={() => setCantidadTemp(cantidadTemp + 1)}
+                  aria-label="Sumar uno"
+                  className="w-12 h-12 rounded-xl bg-zinc-800 flex items-center justify-center"
                 >
-                  <Plus className="w-4 h-4" />
-                </Button>
+                  <Plus className="w-5 h-5" />
+                </button>
               </div>
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium flex items-center gap-2">
+              <label className="text-sm font-bold flex items-center gap-2">
                 <StickyNote className="w-4 h-4" />
                 Notas especiales (opcional)
               </label>
-              <Textarea
+              <textarea
                 placeholder="Ej: Sin cebolla, sin queso, término medio..."
                 value={notasTemp}
                 onChange={(e) => setNotasTemp(e.target.value)}
-                className="min-h-[100px] resize-none"
+                className="w-full min-h-[90px] rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-zinc-50 placeholder:text-zinc-500 outline-none focus:border-orange-500 resize-none"
               />
             </div>
 
-            <div className="bg-green-50 border border-green-200 rounded-lg p-3">
-              <div className="flex justify-between items-center">
-                <span className="font-medium">Subtotal:</span>
-                <span className="text-xl font-bold text-green-700">
-                  ${((productoSeleccionado?.precio || 0) * cantidadTemp).toLocaleString()}
-                </span>
-              </div>
+            <div className="flex justify-between items-center rounded-xl bg-zinc-950 border border-zinc-800 p-3">
+              <span className="text-zinc-400">Subtotal</span>
+              <span className="text-xl font-extrabold text-green-400">
+                ${((productoSeleccionado?.precio || 0) * cantidadTemp).toLocaleString()}
+              </span>
             </div>
           </div>
 
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setModalNotasOpen(false)}>
+          <DialogFooter className="gap-2">
+            <button onClick={() => setModalNotasOpen(false)} className="h-12 px-5 rounded-xl border border-zinc-700 bg-zinc-950 text-zinc-300 font-bold">
               Cancelar
-            </Button>
-            <Button
-              onClick={confirmarProductoConNotas}
-              className="bg-gradient-to-r from-green-500 to-green-600"
-            >
+            </button>
+            <button onClick={confirmarProductoConNotas} className="h-12 px-5 rounded-xl bg-orange-500 text-zinc-950 font-extrabold">
               Agregar
-            </Button>
+            </button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

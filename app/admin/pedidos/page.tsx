@@ -36,6 +36,7 @@ interface Pedido {
   created_at: string;
   negocio_id: string;
   mesero_modificado_id: string | null;
+  notas?: string | null; // nota general del pedido
   mesas: {
     numero: string;
   };
@@ -1242,6 +1243,15 @@ export default function PedidosPage() {
                       <p className="text-xs text-zinc-700">
                         <strong>📍 Dirección:</strong><br />
                         {pedido.direccion_domicilio}
+                      </p>
+                    </div>
+                  )}
+                  
+                  {/* Nota general del pedido */}
+                  {pedido.notas && (
+                    <div className="bg-yellow-50 border border-yellow-300 rounded-lg p-3 mb-4">
+                      <p className="text-xs text-zinc-700">
+                        <strong>📝 Nota del pedido:</strong> {pedido.notas}
                       </p>
                     </div>
                   )}
