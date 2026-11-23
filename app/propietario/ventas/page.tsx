@@ -87,10 +87,11 @@ export default function VentasPage() {
         break;
       case "personalizado":
         if (fechaInicio && fechaFin) {
-          inicio = new Date(fechaInicio);
-          inicio.setHours(0, 0, 0, 0);
-          fin = new Date(fechaFin);
-          fin.setHours(23, 59, 59, 999);
+          // "2026-11-21" se arma en hora local (no UTC) para que no se corra al día anterior
+          const [yi, mi, di] = fechaInicio.split("-").map(Number);
+          const [yf, mf, df] = fechaFin.split("-").map(Number);
+          inicio = new Date(yi, mi - 1, di, 0, 0, 0, 0);
+          fin = new Date(yf, mf - 1, df, 23, 59, 59, 999);
         }
         break;
     }
