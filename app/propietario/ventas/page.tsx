@@ -56,8 +56,26 @@ export default function VentasPage() {
   const [generandoPdf, setGenerandoPdf] = useState(false);
 
   useEffect(() => {
+    // 🆕 En rango personalizado, no consultar hasta tener las dos fechas
+    if (filtroFecha === "personalizado" && (!fechaInicio || !fechaFin)) {
+      setPedidos([]);
+      return;
+    }
     cargarVentas();
   }, [filtroFecha, filtroPago, fechaInicio, fechaFin]);
+
+    // 🆕 Límite del rango personalizado: máximo 3 meses
+  const MESES_MAX_RANGO = 3;
+  const aISO = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const sumarMeses = (fecha: string, meses: number) => {
+    const [y, m, d] = fecha.split('-').map(Number);
+    return aISO(new Date(y, m - 1 + meses, d));
+  };
+  const hoyISO = aISO(new Date());
+  const rangoExcedido = !!(
+    fechaInicio && fechaFin && fechaFin > sumarMeses(fechaInicio, MESES_MAX_RANGO)
+  );
 
   const obtenerRangoFechas = () => {
     const ahora = new Date();
@@ -125,42 +143,58 @@ export default function VentasPage() {
         .single();
       if (negocioData) setNegocioInfo(negocioData);
 
+      
       const { inicio, fin } = obtenerRangoFechas();
 
-      // Construir query base
-      let query = supabase
-        .from('pedidos')
-        .select(`
-          id,
-          numero_pedido,
-          mesa_id,
-          estado,
-          total,
-          created_at,
-          medio_pago,
-          mesas (numero),
-          detalle_pedidos (
+      // 🆕 Si el rango personalizado pasa de 3 meses, no se consulta
+      if (filtroFecha === 'personalizado' && rangoExcedido) {
+        setPedidos([]);
+        return;
+      }
+            // Construir query base (se arma de nuevo por cada bloque)
+      const armarQuery = () => {
+        let q = supabase
+          .from('pedidos')
+          .select(`
             id,
-            cantidad,
-            productos (nombre)
-          )
-        `)
-        .eq('estado', 'vendido')
-        .eq('negocio_id', negocioId)
-        .gte('created_at', inicio.toISOString())
-        .lte('created_at', fin.toISOString())
-        .order('created_at', { ascending: false });
+            numero_pedido,
+            mesa_id,
+            estado,
+            total,
+            created_at,
+            medio_pago,
+            mesas (numero),
+            detalle_pedidos (
+              id,
+              cantidad,
+              productos (nombre)
+            )
+          `)
+          .eq('estado', 'vendido')
+          .eq('negocio_id', negocioId)
+          .gte('created_at', inicio.toISOString())
+          .lte('created_at', fin.toISOString())
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true });
 
-      // Aplicar filtro de medio de pago si no es "todos"
-      if (filtroPago !== 'todos') {
-        query = query.eq('medio_pago', filtroPago);
+        // Aplicar filtro de medio de pago si no es "todos"
+        if (filtroPago !== 'todos') {
+          q = q.eq('medio_pago', filtroPago);
+        }
+        return q;
+      };
+
+      // Supabase devuelve máximo 1000 filas por consulta: se trae por bloques
+      const TAMANO_BLOQUE = 1000;
+      const todos: any[] = [];
+      for (let desde = 0; ; desde += TAMANO_BLOQUE) {
+        const { data, error } = await armarQuery().range(desde, desde + TAMANO_BLOQUE - 1);
+        if (error) throw error;
+        todos.push(...(data || []));
+        if (!data || data.length < TAMANO_BLOQUE) break;
       }
 
-      const { data, error } = await query;
-
-      if (error) throw error;
-
-      setPedidos(data as any || []);
+      setPedidos(todos as any);
     } catch (error) {
       console.error('Error cargando ventas:', error);
     } finally {
@@ -782,7 +816,7 @@ export default function VentasPage() {
   const resumenTipo = calcularResumenPorTipo();
   const topProductos = obtenerProductosMasVendidos();
 
-  if (loading) {
+    if (loading && !negocioInfo) {
     return (
       <div className="min-h-screen bg-white flex items-center justify-center">
         <Loader2 className="w-12 h-12 animate-spin text-orange-500" />
@@ -893,32 +927,50 @@ export default function VentasPage() {
             </Button>
           </div>
 
-          {/* Selector de fechas personalizado */}
+                    {/* Selector de fechas personalizado */}
           {filtroFecha === "personalizado" && (
-            <div className="flex gap-4 mt-4 p-4 bg-orange-50 border border-orange-200 rounded-lg">
-              <div className="flex-1">
-                <label className="block text-sm font-medium text-zinc-700 mb-1">
-                  Fecha inicio
-                </label>
-                <input
-                  type="date"
-                  value={fechaInicio}
-                  onChange={(e) => setFechaInicio(e.target.value)}
-                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
-                />
+            <>
+              <div className="flex gap-4 mt-4 p-4 bg-orange-50 border border-orange-200 rounded-lg">
+                <div className="flex-1">
+                  <label className="block text-sm font-medium text-zinc-700 mb-1">
+                    Fecha inicio
+                  </label>
+                  <input
+                    type="date"
+                    value={fechaInicio}
+                    onChange={(e) => setFechaInicio(e.target.value)}
+                    max={fechaFin || hoyISO}
+                    min={fechaFin ? sumarMeses(fechaFin, -MESES_MAX_RANGO) : undefined}
+                    className="w-full px-3 py-2 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                  />
+                </div>
+                <div className="flex-1">
+                  <label className="block text-sm font-medium text-zinc-700 mb-1">
+                    Fecha fin
+                  </label>
+                  <input
+                    type="date"
+                    value={fechaFin}
+                    onChange={(e) => setFechaFin(e.target.value)}
+                    min={fechaInicio || undefined}
+                    max={
+                      fechaInicio && sumarMeses(fechaInicio, MESES_MAX_RANGO) < hoyISO
+                        ? sumarMeses(fechaInicio, MESES_MAX_RANGO)
+                        : hoyISO
+                    }
+                    className="w-full px-3 py-2 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                  />
+                </div>
               </div>
-              <div className="flex-1">
-                <label className="block text-sm font-medium text-zinc-700 mb-1">
-                  Fecha fin
-                </label>
-                <input
-                  type="date"
-                  value={fechaFin}
-                  onChange={(e) => setFechaFin(e.target.value)}
-                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
-                />
-              </div>
-            </div>
+
+              {/* 🆕 Aviso del límite */}
+              <p className={`mt-2 text-xs ${rangoExcedido ? 'text-red-600 font-semibold' : 'text-zinc-500'}`}>
+                {rangoExcedido
+                  ? '⚠️ El rango no puede ser mayor a 3 meses. Ajusta las fechas.'
+                  : 'Máximo 3 meses por consulta. Para periodos más largos usa el reporte de Looker.'}
+              </p>
+            </>
+          
           )}
         </div>
 
@@ -1001,6 +1053,9 @@ export default function VentasPage() {
                   {obtenerIconoMedioPago(filtroPago)} {filtroPago}
                 </span>
               </>
+            )}
+            {loading && (
+              <Loader2 className="inline w-4 h-4 ml-2 animate-spin text-orange-500" />
             )}
           </p>
         </div>
